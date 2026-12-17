@@ -2,6 +2,8 @@
 
 Control your Mac from your iPhone, at home or away over Tailscale, with one-tap voice control of ChatGPT Skydive. Working name.
 
+Product spec and plan: [docs/PLAN.md](docs/PLAN.md).
+
 This repo holds the **Mac host core** (week 1 of the plan) plus a command-line test client, `parachute-probe`, that stands in for the iPhone app until it exists.
 
 > **Status:** first draft, written without a Mac. It has **not been compiled yet**. Expect a round of compiler fixes on the first build; paste the errors back and they get fixed.
