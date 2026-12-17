@@ -20,12 +20,42 @@ final class VideoEncoder {
 
     deinit { invalidate() }
 
+    /// False when the Mac has no low-latency H.264 encoder (some Intel Macs).
+    private(set) var isLowLatency = false
+
     func configure(width: Int, height: Int, fps: Int, bitrateKbps: Int) throws {
         invalidate()
-        let specification: [CFString: Any] = [
+        // Prefer the low-latency hardware encoder; fall back to the standard one.
+        var candidate = Self.makeSession(width: width, height: height, specification: [
             kVTVideoEncoderSpecification_EnableLowLatencyRateControl: true,
-        ]
-        var newSession: VTCompressionSession?
+        ])
+        isLowLatency = candidate != nil
+        if candidate == nil {
+            candidate = Self.makeSession(width: width, height: height, specification: [:])
+        }
+        guard let newSession = candidate else { throw VideoEncoderError.create(kVTCouldNotFindVideoEncoderErr) }
+
+        func set(_ key: CFString, _ value: CFTypeRef, _ name: String) throws {
+            let s = VTSessionSetProperty(newSession, key: key, value: value)
+            guard s == noErr else { throw VideoEncoderError.property(name, s) }
+        }
+        try set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue, "RealTime")
+        try set(kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse, "AllowFrameReordering")
+        let profile = isLowLatency ? kVTProfileLevel_H264_ConstrainedHigh_AutoLevel : kVTProfileLevel_H264_Main_AutoLevel
+        try set(kVTCompressionPropertyKey_ProfileLevel, profile, "ProfileLevel")
+        try set(kVTCompressionPropertyKey_AverageBitRate, NSNumber(value: bitrateKbps * 1000), "AverageBitRate")
+        try set(kVTCompressionPropertyKey_ExpectedFrameRate, NSNumber(value: fps), "ExpectedFrameRate")
+        // Safety net: a keyframe at least every 10 s even if the phone never asks.
+        try set(kVTCompressionPropertyKey_MaxKeyFrameInterval, NSNumber(value: fps * 10), "MaxKeyFrameInterval")
+        VTCompressionSessionPrepareToEncodeFrames(newSession)
+
+        session = newSession
+        self.width = width
+        self.height = height
+    }
+
+    private static func makeSession(width: Int, height: Int, specification: [CFString: Any]) -> VTCompressionSession? {
+        var session: VTCompressionSession?
         let status = VTCompressionSessionCreate(
             allocator: nil,
             width: Int32(width),
@@ -36,26 +66,9 @@ final class VideoEncoder {
             compressedDataAllocator: nil,
             outputCallback: nil,
             refcon: nil,
-            compressionSessionOut: &newSession
+            compressionSessionOut: &session
         )
-        guard status == noErr, let newSession else { throw VideoEncoderError.create(status) }
-
-        func set(_ key: CFString, _ value: CFTypeRef, _ name: String) throws {
-            let s = VTSessionSetProperty(newSession, key: key, value: value)
-            guard s == noErr else { throw VideoEncoderError.property(name, s) }
-        }
-        try set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue, "RealTime")
-        try set(kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse, "AllowFrameReordering")
-        try set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_ConstrainedHigh_AutoLevel, "ProfileLevel")
-        try set(kVTCompressionPropertyKey_AverageBitRate, NSNumber(value: bitrateKbps * 1000), "AverageBitRate")
-        try set(kVTCompressionPropertyKey_ExpectedFrameRate, NSNumber(value: fps), "ExpectedFrameRate")
-        // Safety net: a keyframe at least every 10 s even if the phone never asks.
-        try set(kVTCompressionPropertyKey_MaxKeyFrameInterval, NSNumber(value: fps * 10), "MaxKeyFrameInterval")
-        VTCompressionSessionPrepareToEncodeFrames(newSession)
-
-        session = newSession
-        self.width = width
-        self.height = height
+        return status == noErr ? session : nil
     }
 
     func setBitrate(kbps: Int) {

@@ -112,7 +112,7 @@ Mac video and audio flow up from capture to the transport and out to the iPhone;
 - **Virtual mic:** while a session is live, the host makes it the default input. The previous input is saved to disk and restored on disconnect, or on next launch after a crash.
 - **Skydive control:** clicks the Skydive icon in the Dock or ChatGPT app (or sends its shortcut) to start, and presses Escape twice to stop, which OpenAI documents. It resumes Skydive if it pauses. While Skydive is acting, the iPhone shows it and holds manual taps.
 - **Background:** iOS suspends background apps. The session stays alive on an audio session while voice is on; otherwise it reconnects on return (target: under 2 seconds).
-- **Requirements:** macOS 15+ on Apple silicon (same as Skywire), iOS 18+.
+- **Requirements:** macOS 13 (Ventura) or later, Intel or Apple silicon (Skywire needs macOS 15 on Apple silicon); iOS 18+. Older Intel Macs without the low-latency H.264 encoder fall back to the standard hardware encoder.
 
 ## Protocol
 

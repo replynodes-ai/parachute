@@ -3,7 +3,7 @@ name: Parachute
 options:
   bundleIdPrefix: com.replynodes
   deploymentTarget:
-    macOS: "15.0"
+    macOS: "13.0"
   createIntermediateGroups: true
 
 packages:

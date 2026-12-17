@@ -30,9 +30,13 @@ How it fits together:
 - **Input:** CGEvent mouse, scroll and keys; text is typed as Unicode so Vietnamese and emoji work regardless of keyboard layout. All input is validated and rate-limited, and nothing is injected while the screen is locked.
 - **Away mode:** holds a display-sleep power assertion and covers every display with a black curtain that our capture excludes. Physical input at the Mac turns it off, ends the session and sleeps the display.
 
+## Runs on
+
+macOS 13 (Ventura) or later, Intel and Apple silicon. The CI build is a universal app.
+
 ## Build
 
-Requirements: macOS 15 on Apple silicon, Xcode 16 or later, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`), and `ffmpeg` for viewing recordings (`brew install ffmpeg`).
+Requirements to build: Xcode 16 or later on macOS 14.5+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`), and `ffmpeg` for viewing recordings (`brew install ffmpeg`).
 
 ```sh
 # 1. Unit tests for the protocol

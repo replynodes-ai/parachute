@@ -27,9 +27,9 @@ jobs:
         working-directory: Core
         run: swift test
 
-      - name: Build probe CLI
+      - name: Build probe CLI (Intel + Apple silicon)
         working-directory: Core
-        run: swift build --product parachute-probe
+        run: swift build -c release --product parachute-probe --arch arm64 --arch x86_64
 
       - name: Generate Xcode project
         run: |
@@ -44,6 +44,8 @@ jobs:
             -configuration Debug \
             -destination 'platform=macOS' \
             -derivedDataPath build \
+            ARCHS="arm64 x86_64" \
+            ONLY_ACTIVE_ARCH=NO \
             CODE_SIGN_IDENTITY=- \
             CODE_SIGN_STYLE=Manual \
             DEVELOPMENT_TEAM= \
@@ -53,7 +55,8 @@ jobs:
         run: |
           mkdir -p dist
           ditto -c -k --keepParent build/Build/Products/Debug/Parachute.app dist/Parachute-debug.zip
-          cp Core/.build/debug/parachute-probe dist/parachute-probe
+          cp Core/.build/apple/Products/Release/parachute-probe dist/parachute-probe
+          lipo -info dist/parachute-probe build/Build/Products/Debug/Parachute.app/Contents/MacOS/Parachute
           ls -la dist
 
       - name: Upload build

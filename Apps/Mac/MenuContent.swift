@@ -4,7 +4,7 @@ import SwiftUI
 
 struct MenuContent: View {
     @ObservedObject var host: HostController
-    @Environment(\.openWindow) private var openWindow
+    let showPairing: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -21,11 +21,7 @@ struct MenuContent: View {
             Divider()
 
             HStack {
-                Button("Add iPhone…") {
-                    host.openPairing()
-                    openWindow(id: "pair")
-                    NSApp.activate(ignoringOtherApps: true)
-                }
+                Button("Add iPhone…") { showPairing() }
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }
             }

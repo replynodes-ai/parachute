@@ -5,7 +5,7 @@ import SwiftUI
 
 struct PairingView: View {
     @ObservedObject var host: HostController
-    @Environment(\.dismissWindow) private var dismissWindow
+    let close: () -> Void
     @State private var now = Date()
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -40,7 +40,7 @@ struct PairingView: View {
 
             Button("Done") {
                 host.closePairing()
-                dismissWindow(id: "pair")
+                close()
             }
             .keyboardShortcut(.defaultAction)
         }

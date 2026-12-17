@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
     name: "ParachuteCore",
     platforms: [
-        .macOS("15.0"),
+        .macOS("13.0"),
         .iOS("18.0"),
     ],
     products: [
