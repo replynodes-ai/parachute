@@ -31,25 +31,33 @@ public enum TLSIdentityStore {
 
     /// Deletes the identity (used by "Reset pairing" to rotate the Mac's certificate).
     public static func delete(label: String) {
+        #if os(macOS)
+        deletePrivateKeychain(label: label)
+        #else
         for itemClass in [kSecClassCertificate, kSecClassKey] {
             let query: [String: Any] = [kSecClass as String: itemClass, kSecAttrLabel as String: label]
             SecItemDelete(query as CFDictionary)
         }
+        #endif
     }
 
     static func load(label: String) throws -> TLSIdentity? {
-        let query: [String: Any] = [
+        var query: [String: Any] = [
             kSecClass as String: kSecClassCertificate,
             kSecAttrLabel as String: label,
             kSecReturnRef as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
+        #if os(macOS)
+        guard let keychain = try privateKeychain(label: label, create: false) else { return nil }
+        query[kSecMatchSearchList as String] = [keychain]
+        #endif
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess, let item else { throw TLSIdentityError.keychain(status, "find certificate") }
         let certificate = item as! SecCertificate
-        guard let identity = try identity(for: certificate) else { return nil }
+        guard let identity = try identity(for: certificate, label: label) else { return nil }
         return TLSIdentity(identity: identity, certificateDER: SecCertificateCopyData(certificate) as Data)
     }
 
@@ -95,6 +103,18 @@ public enum TLSIdentityStore {
             kSecAttrLabel as String: label,
             kSecAttrApplicationTag as String: Data(label.utf8),
         ]
+        #if os(macOS)
+        // A private file-based keychain: works for unsigned or ad-hoc signed builds,
+        // which cannot use the data-protection keychain (error -34018).
+        guard let keychain = try privateKeychain(label: label, create: true) else {
+            throw TLSIdentityError.keychain(errSecNoSuchKeychain, "open private keychain")
+        }
+        addKey[kSecUseKeychain as String] = keychain
+        var access: SecAccess?
+        if SecAccessCreate(label as CFString, nil, &access) == errSecSuccess, let access {
+            addKey[kSecAttrAccess as String] = access
+        }
+        #endif
         #if os(iOS)
         addKey[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         #endif
@@ -104,25 +124,29 @@ public enum TLSIdentityStore {
         guard let secCertificate = SecCertificateCreateWithData(nil, der as CFData) else {
             throw TLSIdentityError.keyConversion("certificate DER rejected")
         }
-        let addCertificate: [String: Any] = [
+        var addCertificate: [String: Any] = [
             kSecClass as String: kSecClassCertificate,
             kSecValueRef as String: secCertificate,
             kSecAttrLabel as String: label,
         ]
+        #if os(macOS)
+        addCertificate[kSecUseKeychain as String] = keychain
+        #endif
         status = SecItemAdd(addCertificate as CFDictionary, nil)
         guard status == errSecSuccess else { throw TLSIdentityError.keychain(status, "add certificate") }
 
-        guard let identity = try identity(for: secCertificate) else {
+        guard let identity = try identity(for: secCertificate, label: label) else {
             throw TLSIdentityError.keychain(errSecItemNotFound, "identity not formed")
         }
         return TLSIdentity(identity: identity, certificateDER: der)
     }
 
     /// Pairs a stored certificate with its private key.
-    private static func identity(for certificate: SecCertificate) throws -> SecIdentity? {
+    private static func identity(for certificate: SecCertificate, label: String) throws -> SecIdentity? {
         #if os(macOS)
+        guard let keychain = try privateKeychain(label: label, create: false) else { return nil }
         var identity: SecIdentity?
-        let status = SecIdentityCreateWithCertificate(nil, certificate, &identity)
+        let status = SecIdentityCreateWithCertificate([keychain] as CFTypeRef, certificate, &identity)
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess else { throw TLSIdentityError.keychain(status, "create identity") }
         return identity
@@ -149,4 +173,50 @@ public enum TLSIdentityStore {
         return nil
         #endif
     }
+
+    #if os(macOS)
+    // MARK: private keychain (macOS)
+
+    private static func keychainPath(label: String) throws -> String {
+        let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                               appropriateFor: nil, create: true)
+        let dir = base.appendingPathComponent("Parachute", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        let safe = label.map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined()
+        return dir.appendingPathComponent("\(safe).keychain").path
+    }
+
+    // The keychain file lives in a 0700 folder of the user's own account, so the file
+    // permissions are the real protection; the password only satisfies the API.
+    private static let keychainPassword = Array("parachute-local-keychain".utf8)
+
+    private static func privateKeychain(label: String, create: Bool) throws -> SecKeychain? {
+        let path = try keychainPath(label: label)
+        var keychain: SecKeychain?
+        if FileManager.default.fileExists(atPath: path) {
+            var status = SecKeychainOpen(path, &keychain)
+            guard status == errSecSuccess, let keychain else { throw TLSIdentityError.keychain(status, "open keychain") }
+            status = SecKeychainUnlock(keychain, UInt32(keychainPassword.count), keychainPassword, true)
+            guard status == errSecSuccess else { throw TLSIdentityError.keychain(status, "unlock keychain") }
+            return keychain
+        }
+        guard create else { return nil }
+        let status = SecKeychainCreate(path, UInt32(keychainPassword.count), keychainPassword, false, nil, &keychain)
+        guard status == errSecSuccess, let keychain else { throw TLSIdentityError.keychain(status, "create keychain") }
+        var settings = SecKeychainSettings(version: 1, lockOnSleep: false, useLockInterval: false, lockInterval: UInt32.max)
+        SecKeychainSetSettings(keychain, &settings)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+        return keychain
+    }
+
+    private static func deletePrivateKeychain(label: String) {
+        guard let path = try? keychainPath(label: label) else { return }
+        var keychain: SecKeychain?
+        if SecKeychainOpen(path, &keychain) == errSecSuccess, let keychain {
+            SecKeychainDelete(keychain)
+        }
+        try? FileManager.default.removeItem(atPath: path)
+    }
+    #endif
 }
