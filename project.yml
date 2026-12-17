@@ -1,0 +1,48 @@
+# Generate the Xcode project with: xcodegen generate
+name: Parachute
+options:
+  bundleIdPrefix: com.replynodes
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+
+packages:
+  ParachuteCore:
+    path: Core
+
+targets:
+  ParachuteMac:
+    type: application
+    platform: macOS
+    sources:
+      - Apps/Mac
+    dependencies:
+      - package: ParachuteCore
+        product: ParachuteHost
+    info:
+      path: Apps/Mac/Info.plist
+      properties:
+        CFBundleDisplayName: Parachute
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSUIElement: true
+        LSApplicationCategoryType: public.app-category.utilities
+        NSHumanReadableCopyright: "Copyright 2026 Jack Dang"
+        # macOS 15 local network privacy: needed for Bonjour and LAN connections.
+        NSLocalNetworkUsageDescription: "Parachute lets your paired iPhone connect to this Mac over your network."
+        NSBonjourServices:
+          - _parachute._udp
+    entitlements:
+      path: Apps/Mac/Parachute.entitlements
+    settings:
+      base:
+        PRODUCT_NAME: Parachute
+        PRODUCT_BUNDLE_IDENTIFIER: com.replynodes.parachute.mac
+        MARKETING_VERSION: 0.1.0
+        CURRENT_PROJECT_VERSION: 1
+        SWIFT_VERSION: "5.0"
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Automatic
+        # Set your team in Xcode (Signing & Capabilities) or here:
+        DEVELOPMENT_TEAM: ""
+        COMBINE_HIDPI_IMAGES: YES
