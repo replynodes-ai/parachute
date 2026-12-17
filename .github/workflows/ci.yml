@@ -36,12 +36,29 @@ jobs:
           brew install xcodegen
           xcodegen generate
 
-      - name: Build Mac app (unsigned)
+      - name: Build Mac app (ad-hoc signed)
         run: |
           xcodebuild \
             -project Parachute.xcodeproj \
             -scheme ParachuteMac \
             -configuration Debug \
             -destination 'platform=macOS' \
-            CODE_SIGNING_ALLOWED=NO \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY=- \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM= \
             build
+
+      - name: Package app and probe
+        run: |
+          mkdir -p dist
+          ditto -c -k --keepParent build/Build/Products/Debug/Parachute.app dist/Parachute-debug.zip
+          cp Core/.build/debug/parachute-probe dist/parachute-probe
+          ls -la dist
+
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Parachute-debug-macOS
+          path: dist/
+          retention-days: 14
