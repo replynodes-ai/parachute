@@ -37,7 +37,9 @@ let package = Package(
         // macOS only: capture, encode, input injection, server, Away mode.
         .target(
             name: "ParachuteHost",
-            dependencies: ["ParachuteKit", "ParachuteProtocol"]
+            dependencies: ["ParachuteKit", "ParachuteProtocol"],
+            // The phone web app's page, served by WebServer.
+            resources: [.copy("Resources/Web")]
         ),
         // macOS command-line test client used until the iPhone app exists.
         .executableTarget(

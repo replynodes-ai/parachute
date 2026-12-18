@@ -14,7 +14,7 @@ This repo holds the **Mac host core** (week 1 of the plan) plus a command-line t
 Core/                         Swift package (ParachuteCore)
   Sources/ParachuteProtocol/  Wire format, control messages, video frames, pairing link + proof (pure Swift)
   Sources/ParachuteKit/       TLS identity in the Keychain, QUIC setup, framed streams (macOS + iOS)
-  Sources/ParachuteHost/      macOS host: server, session, screen capture, encoder, input, Away mode
+  Sources/ParachuteHost/      macOS host: server, session, screen capture, encoder, input, Away mode, phone web app (Web/, Resources/Web/)
   Sources/parachute-probe/    CLI test client (pairs, records video, sends a click)
   Tests/                      Unit tests for the protocol
 Apps/Mac/                     Menu bar app (SwiftUI)
@@ -29,6 +29,10 @@ How it fits together:
 - **Video:** ScreenCaptureKit captures the main display at up to 1920 px wide, VideoToolbox encodes H.264 (low-latency rate control, no B-frames). If 2 frames are still in flight, the next captured frame is skipped before encoding, so the stream stays decodable on slow links.
 - **Input:** CGEvent mouse, scroll and keys; text is typed as Unicode so Vietnamese and emoji work regardless of keyboard layout. All input is validated and rate-limited, and nothing is injected while the screen is locked.
 - **Away mode:** holds a display-sleep power assertion and covers every display with a black curtain that our capture excludes. Physical input at the Mac turns it off, ends the session and sleeps the display.
+
+## Phone web app
+
+Use Parachute from any phone's browser, with no app install, over Tailscale: the Mac app serves the page locally and `tailscale serve` publishes it to your own tailnet over HTTPS. In the menu, **Set up with Tailscale**, then **Add phone…** and scan the code. Details: [docs/WEB_APP.md](docs/WEB_APP.md).
 
 ## Runs on
 

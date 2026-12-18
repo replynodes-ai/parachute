@@ -14,18 +14,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         host.stop()
     }
 
-    /// Opens the "Add iPhone" window. Plain AppKit so it works on macOS 13
+    /// Opens the "Add phone" window. Plain AppKit so it works on macOS 13
     /// (SwiftUI window helpers like dismissWindow need macOS 14+).
     func showPairing() {
         host.openPairing()
         if pairingWindow == nil {
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 320, height: 420),
+                contentRect: NSRect(x: 0, y: 0, width: 340, height: 560),
                 styleMask: [.titled, .closable],
                 backing: .buffered,
                 defer: false
             )
-            window.title = "Add iPhone"
+            window.title = "Add phone"
             window.isReleasedWhenClosed = false
             window.contentView = NSHostingView(rootView: PairingView(host: host) { [weak self] in
                 self?.pairingWindow?.close()
