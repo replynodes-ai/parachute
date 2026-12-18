@@ -53,6 +53,31 @@ final class KeychainProbeTests: XCTestCase {
             print("DIAG \(name): create OK, sign \(signature == nil ? "FAILED \(String(describing: error?.takeRetainedValue()))" : "OK")")
         }
 
+        // Same order as TLSIdentityStore.create before this change: open and delete a
+        // path that does not exist yet, then create a keychain at that path.
+        do {
+            let path = NSTemporaryDirectory() + "parachute-probe-reuse-\(UUID().uuidString).keychain"
+            var stale: SecKeychain?
+            print("DIAG reuse: open-missing=\(SecKeychainOpen(path, &stale))")
+            if let stale { print("DIAG reuse: delete-missing=\(SecKeychainDelete(stale))") }
+            var keychain: SecKeychain?
+            print("DIAG reuse: create=\(SecKeychainCreate(path, UInt32(password.count), password, false, nil, &keychain))")
+            if let keychain {
+                var status: SecKeychainStatus = 0
+                print("DIAG reuse: status=\(SecKeychainGetStatus(keychain, &status)) flags=\(status)")
+                let parameters: [String: Any] = [
+                    kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+                    kSecAttrKeySizeInBits as String: 256,
+                    kSecAttrIsPermanent as String: true,
+                    kSecUseKeychain as String: keychain,
+                ]
+                var error: Unmanaged<CFError>?
+                let key = SecKeyCreateRandomKey(parameters as CFDictionary, &error)
+                print("DIAG reuse: create key \(key == nil ? "FAILED \(String(describing: error?.takeRetainedValue()))" : "OK")")
+                SecKeychainDelete(keychain)
+            }
+        }
+
         attempt("access+top", access: true, topPermanent: true, unlock: false)
         attempt("access+top+unlock", access: true, topPermanent: true, unlock: true)
         attempt("noaccess+top", access: false, topPermanent: true, unlock: false)

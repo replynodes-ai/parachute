@@ -235,8 +235,12 @@ public enum TLSIdentityStore {
             return keychain
         }
         guard create else { return nil }
-        let status = SecKeychainCreate(path, UInt32(keychainPassword.count), keychainPassword, false, nil, &keychain)
+        var status = SecKeychainCreate(path, UInt32(keychainPassword.count), keychainPassword, false, nil, &keychain)
         guard status == errSecSuccess, let keychain else { throw TLSIdentityError.keychain(status, "create keychain") }
+        // Unlock explicitly: otherwise creating the key can ask for the keychain
+        // password (a dialog, or errSecAuthFailed without one).
+        status = SecKeychainUnlock(keychain, UInt32(keychainPassword.count), keychainPassword, true)
+        guard status == errSecSuccess else { throw TLSIdentityError.keychain(status, "unlock keychain") }
         var settings = SecKeychainSettings(version: 1, lockOnSleep: false, useLockInterval: false, lockInterval: UInt32.max)
         SecKeychainSetSettings(keychain, &settings)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
@@ -245,6 +249,10 @@ public enum TLSIdentityStore {
 
     private static func deletePrivateKeychain(label: String) {
         guard let path = try? keychainPath(label: label) else { return }
+        // Opening a path with no file behind it leaves a keychain reference that a later
+        // SecKeychainCreate at the same path can reuse in a locked state, so only open
+        // a keychain that exists.
+        guard FileManager.default.fileExists(atPath: path) else { return }
         var keychain: SecKeychain?
         if SecKeychainOpen(path, &keychain) == errSecSuccess, let keychain {
             SecKeychainDelete(keychain)
