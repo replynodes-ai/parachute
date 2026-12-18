@@ -3,87 +3,70 @@ import Foundation
 import Security
 import XCTest
 
-/// Temporary diagnostics: tries the ways of creating a key in a private keychain and
-/// prints each result, so CI shows which one macOS accepts. Never fails.
+/// Temporary diagnostics: starts from a key creation that works in CI and adds one
+/// step of TLSIdentityStore.create at a time, printing each result. Never fails.
 final class KeychainProbeTests: XCTestCase {
     func testPrintKeyCreationVariants() {
         SecKeychainSetUserInteractionAllowed(false)
         defer { SecKeychainSetUserInteractionAllowed(true) }
-        let password = Array("probe-password".utf8)
+        let password = Array("parachute-local-keychain".utf8)
+        let longLabel = "com.replynodes.parachute.tests.\(UUID().uuidString)"
 
-        func makeKeychain(_ name: String) -> SecKeychain? {
-            let path = NSTemporaryDirectory() + "parachute-probe-\(name)-\(UUID().uuidString).keychain"
+        func attempt(_ name: String, settings: Bool = false, chmod: Bool = false, tag: Bool = false,
+                     appSupport: Bool = false, label: String = "diag", access: Bool = true) {
+            let dir: String
+            if appSupport {
+                let base = try! FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                        appropriateFor: nil, create: true)
+                let url = base.appendingPathComponent("ParachuteDiag", isDirectory: true)
+                try! FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+                                                         attributes: [.posixPermissions: 0o700])
+                dir = url.path + "/"
+            } else {
+                dir = NSTemporaryDirectory()
+            }
+            let path = dir + "diag-\(UUID().uuidString).keychain"
             var keychain: SecKeychain?
-            let status = SecKeychainCreate(path, UInt32(password.count), password, false, nil, &keychain)
-            print("DIAG \(name): SecKeychainCreate=\(status)")
-            return keychain
-        }
-
-        func attempt(_ name: String, access: Bool, topPermanent: Bool, unlock: Bool) {
-            guard let keychain = makeKeychain(name) else { return }
+            let created = SecKeychainCreate(path, UInt32(password.count), password, false, nil, &keychain)
+            guard created == errSecSuccess, let keychain else { print("DIAG \(name): create keychain \(created)"); return }
             defer { SecKeychainDelete(keychain) }
-            if unlock {
-                print("DIAG \(name): unlock=\(SecKeychainUnlock(keychain, UInt32(password.count), password, true))")
+            if settings {
+                var s = SecKeychainSettings(version: 1, lockOnSleep: false, useLockInterval: false, lockInterval: UInt32.max)
+                print("DIAG \(name): settings=\(SecKeychainSetSettings(keychain, &s))")
+            }
+            if chmod {
+                try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
             }
             var status: SecKeychainStatus = 0
-            print("DIAG \(name): status=\(SecKeychainGetStatus(keychain, &status)) flags=\(status)")
+            _ = SecKeychainGetStatus(keychain, &status)
+            var privateAttrs: [String: Any] = [kSecAttrIsPermanent as String: true, kSecAttrLabel as String: label]
+            if tag { privateAttrs[kSecAttrApplicationTag as String] = Data(label.utf8) }
             var parameters: [String: Any] = [
                 kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
                 kSecAttrKeySizeInBits as String: 256,
+                kSecAttrIsPermanent as String: true,
                 kSecUseKeychain as String: keychain,
-                kSecPrivateKeyAttrs as String: [
-                    kSecAttrIsPermanent as String: true,
-                    kSecAttrLabel as String: "diag",
-                ] as [String: Any],
+                kSecPrivateKeyAttrs as String: privateAttrs,
             ]
-            if topPermanent { parameters[kSecAttrIsPermanent as String] = true }
             if access {
                 var secAccess: SecAccess?
-                if SecAccessCreate("diag" as CFString, nil, &secAccess) == errSecSuccess, let secAccess {
+                if SecAccessCreate(label as CFString, nil, &secAccess) == errSecSuccess, let secAccess {
                     parameters[kSecAttrAccess as String] = secAccess
                 }
             }
             var error: Unmanaged<CFError>?
-            guard let key = SecKeyCreateRandomKey(parameters as CFDictionary, &error) else {
-                print("DIAG \(name): create FAILED \(String(describing: error?.takeRetainedValue()))")
-                return
-            }
-            let message = Data("x".utf8) as CFData
-            let signature = SecKeyCreateSignature(key, .ecdsaSignatureMessageX962SHA256, message, &error)
-            print("DIAG \(name): create OK, sign \(signature == nil ? "FAILED \(String(describing: error?.takeRetainedValue()))" : "OK")")
+            let key = SecKeyCreateRandomKey(parameters as CFDictionary, &error)
+            print("DIAG \(name): flags=\(status) key \(key == nil ? "FAILED \(String(describing: error?.takeRetainedValue()))" : "OK")")
         }
 
-        // Same order as TLSIdentityStore.create before this change: open and delete a
-        // path that does not exist yet, then create a keychain at that path.
-        do {
-            let path = NSTemporaryDirectory() + "parachute-probe-reuse-\(UUID().uuidString).keychain"
-            var stale: SecKeychain?
-            print("DIAG reuse: open-missing=\(SecKeychainOpen(path, &stale))")
-            if let stale { print("DIAG reuse: delete-missing=\(SecKeychainDelete(stale))") }
-            var keychain: SecKeychain?
-            print("DIAG reuse: create=\(SecKeychainCreate(path, UInt32(password.count), password, false, nil, &keychain))")
-            if let keychain {
-                var status: SecKeychainStatus = 0
-                print("DIAG reuse: status=\(SecKeychainGetStatus(keychain, &status)) flags=\(status)")
-                let parameters: [String: Any] = [
-                    kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
-                    kSecAttrKeySizeInBits as String: 256,
-                    kSecAttrIsPermanent as String: true,
-                    kSecUseKeychain as String: keychain,
-                ]
-                var error: Unmanaged<CFError>?
-                let key = SecKeyCreateRandomKey(parameters as CFDictionary, &error)
-                print("DIAG reuse: create key \(key == nil ? "FAILED \(String(describing: error?.takeRetainedValue()))" : "OK")")
-                SecKeychainDelete(keychain)
-            }
-        }
-
-        attempt("access+top", access: true, topPermanent: true, unlock: false)
-        attempt("access+top+unlock", access: true, topPermanent: true, unlock: true)
-        attempt("noaccess+top", access: false, topPermanent: true, unlock: false)
-        attempt("noaccess+top+unlock", access: false, topPermanent: true, unlock: true)
-        attempt("noaccess+private-only+unlock", access: false, topPermanent: false, unlock: true)
-        attempt("access+private-only+unlock", access: true, topPermanent: false, unlock: true)
+        attempt("base")
+        attempt("settings", settings: true)
+        attempt("chmod", chmod: true)
+        attempt("tag", tag: true)
+        attempt("appSupport", appSupport: true)
+        attempt("longLabel", label: longLabel)
+        attempt("longLabel+tag", tag: true, label: longLabel)
+        attempt("all", settings: true, chmod: true, tag: true, appSupport: true, label: longLabel)
     }
 }
 #endif
