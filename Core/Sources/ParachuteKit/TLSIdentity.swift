@@ -64,7 +64,23 @@ public enum TLSIdentityStore {
     static func create(label: String, commonName: String) throws -> TLSIdentity {
         delete(label: label)
 
+        #if os(macOS)
+        // A private file-based keychain: works for unsigned or ad-hoc signed builds,
+        // which cannot use the data-protection keychain (error -34018).
+        guard let keychain = try privateKeychain(label: label, create: true) else {
+            throw TLSIdentityError.keychain(errSecNoSuchKeychain, "open private keychain")
+        }
+        // The key is generated inside that keychain. Adding a key that was created in
+        // memory (SecKeyCreateWithData + SecItemAdd with kSecValueRef) is rejected by
+        // file-based keychains with errSecParam (-50).
+        let secKey = try createPrivateKey(in: keychain, label: label)
+        let signingKey = try Certificate.PrivateKey(secKey)
+        #else
         let privateKey = P256.Signing.PrivateKey()
+        try storePrivateKey(privateKey, label: label)
+        let signingKey = Certificate.PrivateKey(privateKey)
+        #endif
+
         let name = try DistinguishedName {
             CommonName(commonName)
         }
@@ -72,7 +88,7 @@ public enum TLSIdentityStore {
         let certificate = try Certificate(
             version: .v3,
             serialNumber: Certificate.SerialNumber(),
-            publicKey: Certificate.PublicKey(privateKey.publicKey),
+            publicKey: signingKey.publicKey,
             notValidBefore: now.addingTimeInterval(-3600),
             notValidAfter: now.addingTimeInterval(20 * 365 * 24 * 3600),
             issuer: name,
@@ -81,45 +97,11 @@ public enum TLSIdentityStore {
             extensions: try Certificate.Extensions {
                 Critical(BasicConstraints.notCertificateAuthority)
             },
-            issuerPrivateKey: Certificate.PrivateKey(privateKey)
+            issuerPrivateKey: signingKey
         )
         var serializer = DER.Serializer()
         try serializer.serialize(certificate)
         let der = Data(serializer.serializedBytes)
-
-        // Import the private key into the Keychain as a SecKey.
-        let keyAttributes: [String: Any] = [
-            kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
-            kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
-            kSecAttrKeySizeInBits as String: 256,
-        ]
-        var error: Unmanaged<CFError>?
-        guard let secKey = SecKeyCreateWithData(privateKey.x963Representation as CFData, keyAttributes as CFDictionary, &error) else {
-            throw TLSIdentityError.keyConversion(String(describing: error?.takeRetainedValue()))
-        }
-        var addKey: [String: Any] = [
-            kSecClass as String: kSecClassKey,
-            kSecValueRef as String: secKey,
-            kSecAttrLabel as String: label,
-            kSecAttrApplicationTag as String: Data(label.utf8),
-        ]
-        #if os(macOS)
-        // A private file-based keychain: works for unsigned or ad-hoc signed builds,
-        // which cannot use the data-protection keychain (error -34018).
-        guard let keychain = try privateKeychain(label: label, create: true) else {
-            throw TLSIdentityError.keychain(errSecNoSuchKeychain, "open private keychain")
-        }
-        addKey[kSecUseKeychain as String] = keychain
-        var access: SecAccess?
-        if SecAccessCreate(label as CFString, nil, &access) == errSecSuccess, let access {
-            addKey[kSecAttrAccess as String] = access
-        }
-        #endif
-        #if os(iOS)
-        addKey[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        #endif
-        var status = SecItemAdd(addKey as CFDictionary, nil)
-        guard status == errSecSuccess else { throw TLSIdentityError.keychain(status, "add key") }
 
         guard let secCertificate = SecCertificateCreateWithData(nil, der as CFData) else {
             throw TLSIdentityError.keyConversion("certificate DER rejected")
@@ -132,7 +114,7 @@ public enum TLSIdentityStore {
         #if os(macOS)
         addCertificate[kSecUseKeychain as String] = keychain
         #endif
-        status = SecItemAdd(addCertificate as CFDictionary, nil)
+        let status = SecItemAdd(addCertificate as CFDictionary, nil)
         guard status == errSecSuccess else { throw TLSIdentityError.keychain(status, "add certificate") }
 
         guard let identity = try identity(for: secCertificate, label: label) else {
@@ -140,6 +122,57 @@ public enum TLSIdentityStore {
         }
         return TLSIdentity(identity: identity, certificateDER: der)
     }
+
+    #if os(macOS)
+    /// Generates a P-256 private key directly inside `keychain`, labelled so that it can
+    /// be found again and paired with the certificate.
+    private static func createPrivateKey(in keychain: SecKeychain, label: String) throws -> SecKey {
+        var parameters: [String: Any] = [
+            kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+            kSecAttrKeySizeInBits as String: 256,
+            kSecAttrIsPermanent as String: true,
+            kSecUseKeychain as String: keychain,
+            kSecPrivateKeyAttrs as String: [
+                kSecAttrIsPermanent as String: true,
+                kSecAttrLabel as String: label,
+                kSecAttrApplicationTag as String: Data(label.utf8),
+            ] as [String: Any],
+        ]
+        var access: SecAccess?
+        if SecAccessCreate(label as CFString, nil, &access) == errSecSuccess, let access {
+            parameters[kSecAttrAccess as String] = access
+        }
+        var error: Unmanaged<CFError>?
+        guard let key = SecKeyCreateRandomKey(parameters as CFDictionary, &error) else {
+            let cfError = error?.takeRetainedValue()
+            let status = cfError.map { OSStatus(truncatingIfNeeded: CFErrorGetCode($0)) } ?? errSecParam
+            throw TLSIdentityError.keychain(status, "create key")
+        }
+        return key
+    }
+    #else
+    /// Stores an in-memory private key in the data-protection keychain.
+    private static func storePrivateKey(_ privateKey: P256.Signing.PrivateKey, label: String) throws {
+        let keyAttributes: [String: Any] = [
+            kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+            kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
+            kSecAttrKeySizeInBits as String: 256,
+        ]
+        var error: Unmanaged<CFError>?
+        guard let secKey = SecKeyCreateWithData(privateKey.x963Representation as CFData, keyAttributes as CFDictionary, &error) else {
+            throw TLSIdentityError.keyConversion(String(describing: error?.takeRetainedValue()))
+        }
+        let addKey: [String: Any] = [
+            kSecClass as String: kSecClassKey,
+            kSecValueRef as String: secKey,
+            kSecAttrLabel as String: label,
+            kSecAttrApplicationTag as String: Data(label.utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        let status = SecItemAdd(addKey as CFDictionary, nil)
+        guard status == errSecSuccess else { throw TLSIdentityError.keychain(status, "add key") }
+    }
+    #endif
 
     /// Pairs a stored certificate with its private key.
     private static func identity(for certificate: SecCertificate, label: String) throws -> SecIdentity? {

@@ -23,7 +23,7 @@ jobs:
           xcodebuild -version
           swift --version
 
-      - name: Protocol unit tests
+      - name: Unit tests (protocol and keychain identity)
         working-directory: Core
         run: swift test
 
@@ -59,9 +59,34 @@ jobs:
           lipo -info dist/parachute-probe build/Build/Products/Debug/Parachute.app/Contents/MacOS/Parachute
           ls -la dist
 
+      - name: Probe creates and reloads its identity
+        # The probe sets up its TLS identity before anything else, so running it with
+        # no arguments (it prints usage and exits 0) checks the keychain path end to end.
+        # The first run creates the identity, the second one loads it again.
+        run: |
+          ./dist/parachute-probe
+          ./dist/parachute-probe
+
       - name: Upload build
         uses: actions/upload-artifact@v4
         with:
           name: Parachute-debug-macOS
           path: dist/
           retention-days: 14
+
+  intel:
+    name: Unit tests (macOS, Intel)
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          uname -m
+          xcodebuild -version
+          swift --version
+
+      - name: Unit tests (protocol and keychain identity)
+        working-directory: Core
+        run: swift test

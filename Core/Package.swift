@@ -48,5 +48,10 @@ let package = Package(
             name: "ParachuteProtocolTests",
             dependencies: ["ParachuteProtocol"]
         ),
+        // Uses the real Keychain, so it runs on macOS only.
+        .testTarget(
+            name: "ParachuteKitTests",
+            dependencies: ["ParachuteKit"]
+        ),
     ]
 )
