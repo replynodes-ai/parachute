@@ -44,13 +44,17 @@ public enum TLSIdentityStore {
     static func load(label: String) throws -> TLSIdentity? {
         var query: [String: Any] = [
             kSecClass as String: kSecClassCertificate,
-            kSecAttrLabel as String: label,
             kSecReturnRef as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
         #if os(macOS)
+        // The private keychain belongs to this label and holds only this certificate.
+        // Don't match on kSecAttrLabel: a file-based keychain can store the
+        // certificate's own name as its label instead of the one passed to SecItemAdd.
         guard let keychain = try privateKeychain(label: label, create: false) else { return nil }
         query[kSecMatchSearchList as String] = [keychain]
+        #else
+        query[kSecAttrLabel as String] = label
         #endif
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
