@@ -13,10 +13,14 @@ final class TLSIdentityTests: XCTestCase {
     override func setUp() {
         super.setUp()
         label = "com.replynodes.parachute.tests.\(UUID().uuidString)"
+        // A CI machine has nobody to answer a keychain dialog, so make any call that
+        // would show one fail with errSecInteractionNotAllowed instead of hanging.
+        SecKeychainSetUserInteractionAllowed(false)
     }
 
     override func tearDown() {
         TLSIdentityStore.delete(label: label)
+        SecKeychainSetUserInteractionAllowed(true)
         super.tearDown()
     }
 

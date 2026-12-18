@@ -25,6 +25,7 @@ jobs:
 
       - name: Unit tests (protocol and keychain identity)
         working-directory: Core
+        timeout-minutes: 10
         run: swift test
 
       - name: Build probe CLI (Intel + Apple silicon)
@@ -60,6 +61,7 @@ jobs:
           ls -la dist
 
       - name: Probe creates and reloads its identity
+        timeout-minutes: 5
         # The probe sets up its TLS identity before anything else, so running it with
         # no arguments (it prints usage and exits 0) checks the keychain path end to end.
         # The first run creates the identity, the second one loads it again.
@@ -89,4 +91,5 @@ jobs:
 
       - name: Unit tests (protocol and keychain identity)
         working-directory: Core
+        timeout-minutes: 10
         run: swift test
