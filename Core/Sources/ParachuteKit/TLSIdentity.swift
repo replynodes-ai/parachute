@@ -237,12 +237,11 @@ public enum TLSIdentityStore {
         guard create else { return nil }
         var status = SecKeychainCreate(path, UInt32(keychainPassword.count), keychainPassword, false, nil, &keychain)
         guard status == errSecSuccess, let keychain else { throw TLSIdentityError.keychain(status, "create keychain") }
-        // Unlock explicitly: otherwise creating the key can ask for the keychain
-        // password (a dialog, or errSecAuthFailed without one).
+        // No SecKeychainSetSettings here: changing the lock settings asks for the keychain
+        // password in a dialog (errSecAuthFailed when no dialog can be shown) and leaves
+        // the keychain locked, so creating the key then fails. Unlock explicitly instead.
         status = SecKeychainUnlock(keychain, UInt32(keychainPassword.count), keychainPassword, true)
         guard status == errSecSuccess else { throw TLSIdentityError.keychain(status, "unlock keychain") }
-        var settings = SecKeychainSettings(version: 1, lockOnSleep: false, useLockInterval: false, lockInterval: UInt32.max)
-        SecKeychainSetSettings(keychain, &settings)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
         return keychain
     }

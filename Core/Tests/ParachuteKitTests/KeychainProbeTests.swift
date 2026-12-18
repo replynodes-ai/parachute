@@ -59,6 +59,16 @@ final class KeychainProbeTests: XCTestCase {
             print("DIAG \(name): flags=\(status) key \(key == nil ? "FAILED \(String(describing: error?.takeRetainedValue()))" : "OK")")
         }
 
+        do {
+            let path = NSTemporaryDirectory() + "diag-defaults-\(UUID().uuidString).keychain"
+            var keychain: SecKeychain?
+            if SecKeychainCreate(path, UInt32(password.count), password, false, nil, &keychain) == errSecSuccess, let keychain {
+                var current = SecKeychainSettings(version: 1, lockOnSleep: false, useLockInterval: false, lockInterval: 0)
+                let read = SecKeychainCopySettings(keychain, &current)
+                print("DIAG defaults: read=\(read) lockOnSleep=\(current.lockOnSleep) useLockInterval=\(current.useLockInterval) lockInterval=\(current.lockInterval)")
+                SecKeychainDelete(keychain)
+            }
+        }
         attempt("base")
         attempt("settings", settings: true)
         attempt("chmod", chmod: true)
