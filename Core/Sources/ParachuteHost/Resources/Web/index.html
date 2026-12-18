@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Parachute">
+  <meta name="theme-color" content="#000000">
+  <title>Parachute</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main id="stage" aria-label="Mac screen">
+    <div id="viewport">
+      <canvas id="screen"></canvas>
+    </div>
+  </main>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <section id="overlay" class="overlay">
+    <div class="card">
+      <h1>Parachute</h1>
+      <p id="overlay-text">Connecting to your Mac…</p>
+      <button id="retry" type="button" hidden>Try again</button>
+    </div>
+  </section>
+
+  <div id="keys" class="keys" hidden>
+    <button type="button" data-mod="command" aria-pressed="false">⌘</button>
+    <button type="button" data-mod="option" aria-pressed="false">⌥</button>
+    <button type="button" data-mod="control" aria-pressed="false">⌃</button>
+    <button type="button" data-mod="shift" aria-pressed="false">⇧</button>
+    <button type="button" data-key="53">esc</button>
+    <button type="button" data-key="48">tab</button>
+    <button type="button" data-key="123" aria-label="Left arrow">←</button>
+    <button type="button" data-key="126" aria-label="Up arrow">↑</button>
+    <button type="button" data-key="125" aria-label="Down arrow">↓</button>
+    <button type="button" data-key="124" aria-label="Right arrow">→</button>
+    <button type="button" data-key="51" aria-label="Delete">⌫</button>
+    <button type="button" data-key="36" aria-label="Return">⏎</button>
+  </div>
+
+  <div id="voice-panel" class="voice-panel" hidden>
+    <p id="voice-text">Listening…</p>
+    <label class="check"><input id="voice-enter" type="checkbox"> Press Return after</label>
+    <div class="row">
+      <button id="voice-cancel" type="button">Cancel</button>
+      <button id="voice-send" type="button" class="primary">Send</button>
+    </div>
+  </div>
+
+  <nav id="toolbar" class="toolbar" aria-label="Controls">
+    <button id="btn-keyboard" type="button" aria-label="Keyboard">⌨︎</button>
+    <button id="btn-voice" type="button" aria-label="Voice">🎙</button>
+    <button id="btn-keys" type="button" aria-label="Special keys" aria-pressed="false">⌘</button>
+    <button id="btn-fit" type="button" aria-label="Fit screen">⤢</button>
+    <span id="latency" class="latency" aria-live="polite"></span>
+  </nav>
+
+  <textarea id="kbd" class="kbd" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Type on the Mac"></textarea>
+
+  <script src="/app.js"></script>
+</body>
+</html>

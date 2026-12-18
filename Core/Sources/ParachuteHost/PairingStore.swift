@@ -18,8 +18,10 @@ public final class PairingStore {
     private let lock = NSLock()
     private var devices: [String: PairedDevice] = [:]
 
-    public init(directory: URL) {
-        url = directory.appendingPathComponent("devices.json")
+    /// - Parameter fileName: phones paired through the app use "devices.json";
+    ///   phone browsers paired through the web app use their own file.
+    public init(directory: URL, fileName: String = "devices.json") {
+        url = directory.appendingPathComponent(fileName)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         if let data = try? Data(contentsOf: url),
            let list = try? JSONDecoder().decode([PairedDevice].self, from: data) {
@@ -101,6 +103,19 @@ final class PairingWindow {
     func check(proof: Data, clientFingerprint: Data, hostFingerprint: Data) -> Bool {
         guard isOpen else { return false }
         if PairingProof.verify(proof: proof, secret: secret, clientFingerprint: clientFingerprint, hostFingerprint: hostFingerprint) {
+            used = true
+            return true
+        }
+        failures += 1
+        return false
+    }
+
+    /// Web pairing: the phone page sends the secret itself (from the QR code's URL
+    /// fragment), over HTTPS that Tailscale terminates. Same single use, lifetime
+    /// and failure limit as the app's proof.
+    func checkSecret(_ candidate: Data) -> Bool {
+        guard isOpen else { return false }
+        if WebPairing.constantTimeEqual(candidate, secret) {
             used = true
             return true
         }
